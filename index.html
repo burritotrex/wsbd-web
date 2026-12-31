@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>WSBD/ΕΤΓΕ</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.png">
+<style>
+  @font-face { font-family: Pixel; src: url(font.otf); }
+  * { box-sizing: border-box; margin: 0; }
+  body { min-height: 100dvh; display: grid; place-content: center; padding: 24px; background: #fff; color: #5d5f5e; font: 18px/1.4 Pixel, ui-monospace, monospace; }
+  h1 { font-size: 34px; font-weight: 400; margin-bottom: 28px; }
+  form { width: min(320px, 86vw); }
+  label { position: relative; display: block; padding-top: 10px; }
+  label::before { content: ''; position: absolute; left: 0; top: 0; width: 14px; height: 2px; background: #cbad8a; transition: width .35s; }
+  label:focus-within::before { width: 100%; }
+  input { width: 100%; margin: 6px 0 14px; padding: 12px; border: 1px solid #848685; border-radius: 0; background: #fff; color: inherit; font: inherit; }
+  button { width: 100%; padding: 14px; border: 0; border-radius: 0; background: #5d5f5e; color: #fff; font: inherit; text-align: left; cursor: pointer; }
+  button:disabled { opacity: .6; }
+  :focus-visible { outline: 2px solid #5d5f5e; outline-offset: 2px; }
+  p { min-height: 3em; margin-top: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>WSBD/ΕΤΓΕ</h1>
+  <form>
+    <label for="word">Passwort</label>
+    <input id="word" type="password" autocomplete="current-password" required autofocus>
+    <button>Öffnen</button>
+    <p role="status"></p>
+  </form>
+</main>
+<script type="module">
+  import { decrypt, derive, load, remember, recall } from './crypt.js?1b2918b0';
+
+  const form = document.querySelector('form');
+  const input = document.querySelector('input');
+  const button = document.querySelector('button');
+  const status = document.querySelector('p');
+
+  /** Hands over to the worker, which from now on answers with the decrypted site. */
+  async function enter() {
+    await navigator.serviceWorker.register('worker.js');
+    await navigator.serviceWorker.ready;
+    location.reload();
+  }
+  const fits = async (key) => {
+    const list = await fetch('files.bin', { cache: 'no-cache' });
+    if (!list.ok) throw new Error('offline');
+    const bytes = await list.arrayBuffer();
+    return decrypt(key, bytes).then(() => true, () => false);
+  };
+
+  if (!('serviceWorker' in navigator) || !crypto.subtle) {
+    button.disabled = true;
+    status.textContent = 'Bitte in Safari, Chrome oder Firefox öffnen, nicht in einer App oder im privaten Fenster.';
+  } else {
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      button.disabled = true;
+      status.textContent = 'Einen Moment …';
+      try {
+        const bits = await derive(input.value);
+        if (await fits(await load(bits))) { await remember(bits); await enter(); return; }
+        status.textContent = 'Das Passwort stimmt nicht.';
+        input.select();
+      } catch {
+        status.textContent = 'Das hat nicht geklappt. Bitte noch einmal versuchen.';
+      }
+      button.disabled = false;
+    });
+    // Known here already, but the worker was skipped, as after a forced reload. Once only.
+    const key = await recall().catch(() => null);
+    if (key && await fits(key).catch(() => false)) {
+      if (sessionStorage.getItem('entered')) {
+        status.textContent = 'Das Passwort stimmt, aber die Seite ging nicht auf. Bitte noch einmal versuchen.';
+      } else {
+        sessionStorage.setItem('entered', '1');
+        await enter();
+      }
+    }
+  }
+</script>
+</body>
+</html>
